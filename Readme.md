@@ -1,5 +1,7 @@
 # Juristischer Dokumenten-Assistent (RAG)
 
+Dieses Projekt ist ein praxisnahes Tutorial für die Modulveranstaltung **Datenbanksysteme (DBS)** unter Leitung von Dr. Walter Freyn im Studiengang Angewandte Künstliche Intelligenz (HS-SWF). Es demonstriert den Aufbau eines modernen **Retrieval-Augmented-Generation-Systems (RAG)** unter Verwendung der Vektordatenbank Qdrant zur präzisen Abfrage deutscher Rechtstexte.
+
 Die Streamlit-Anwendung beantwortet Fragen zu den PDF-Dokumenten im Ordner `data/`. Sie sucht passende Textstellen in einer lokalen Qdrant-Vektordatenbank und lässt daraus eine Antwort mit Quellenangaben erstellen.
 
 > **Hinweis:** Die Anwendung unterstützt die Recherche, ersetzt aber keine Rechtsberatung. Nutzerfragen und gefundene Textauszüge werden zur Anfrageverarbeitung an die Groq-API übermittelt.
