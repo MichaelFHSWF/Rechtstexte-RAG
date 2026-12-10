@@ -63,6 +63,7 @@ Erstelle im Hauptverzeichnis eine Datei namens **`.env`** und trage deinen Groq-
 ```env
 GROQ_API_KEY=gsk_dein_persoenlicher_api_key_hier
 ```
+Achtung: Qdrant-Datenbank muss zunächst entzippt werden!
 
 ### 4. Qdrant-Datenbank via Docker starten
 Starte den Vektordatenbank-Container im Hintergrund:
