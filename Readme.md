@@ -1,170 +1,108 @@
-# Juristischer Dokumenten-Assistent mit Qdrant & Advanced RAG
+# Juristischer Dokumenten-Assistent (RAG)
 
----
+Die Streamlit-Anwendung beantwortet Fragen zu den PDF-Dokumenten im Ordner `data/`. Sie sucht passende Textstellen in einer lokalen Qdrant-Vektordatenbank und lässt daraus eine Antwort mit Quellenangaben erstellen.
 
-## Architektur & Technologie-Stack
-
-Um eine hohe Treffsicherheit bei komplexen juristischen Texten zu erreichen, setzt das System auf eine mehrstufige **Advanced-RAG-Pipeline**:
-
-1. **Vektordatenbank (Qdrant via Docker):** Persistente Speicherung der Dokumenten-Vektoren in einem lokalen Docker-Container.
-2. **Hybride Suche (Dense + Sparse):**
-   * **Semantische Suche (Dense):** Nutzt das speziell für die deutsche Sprache trainierte Modell `jinaai/jina-embeddings-v2-base-de` (768 Dimensionen, bis zu 8.192 Tokens Kontextlänge).
-   * **Schlüsselwortsuche (Sparse):** Nutzt `Qdrant/bm25` für exakte Paragraphen- und Begriffstreffer ohne englisches Stemming.
-3. **Metadaten-Injektion:** Jeder Text-Chunk wird vor der Vektorisierung mit Dateiname und Seitenzahl (`[Quelle: Datei.pdf, Seite X]`) angereichert, um Kontextverlust bei mehreren Dokumenten zu verhindern.
-4. **Multi-Query Expansion:** Umgangssprachliche Nutzerfragen werden vor der Datenbanksuche durch das LLM in juristische Fachbegriffe und Suchvarianten übersetzt.
-5. **Re-Ranking (FlashRank):** Ein mehrsprachiger Cross-Encoder (`ms-marco-MultiBERT-L-12`) bewertet die Top-Kandidaten aus Qdrant neu und sortiert die relevantesten Absätze nach oben.
-6. **LLM & Frontend:** Schnelle Antwortgenerierung über die **Groq API** (`openai/gpt-oss-120b`) mit einer interaktiven **Streamlit**-Weboberfläche inklusive Quellen-Inspektor und scrollbarem Chatverlauf.
-
----
+> **Hinweis:** Die Anwendung unterstützt die Recherche, ersetzt aber keine Rechtsberatung. Nutzerfragen und gefundene Textauszüge werden zur Anfrageverarbeitung an die Groq-API übermittelt.
 
 ## Projektstruktur
 
 ```text
-qdrant_Tutorial/
-├── data/                   # Ordner für die zu indexierenden PDF-Rechtstexte
-├── qdrant_storage/         # Lokaler Speicherort der Qdrant-Datenbank (wird durch Docker erzeugt)
-├── app.py                  # Streamlit-Frontend & Chat-Logik
-├── database.py             # Qdrant-Anbindung, Hybrid-Search & FlashRank Re-Ranking
-├── llm_service.py          # Groq-Schnittstelle, Multi-Query & Prompt-Engineering
-├── docker-compose.yml      # Konfiguration für den Qdrant-Container
-├── requirements.txt        # Alle benötigten Python-Abhängigkeiten
-├── .env                    # API-Schlüssel (nicht im Git-Repository enthalten!)
-└── Readme.md               # Projektdokumentation
+Rechtstexte-RAG/
+├── data/                              # PDF-Dokumente, die indexiert werden
+│   ├── 260818_Handbuch_EFT_barrierefrei.pdf
+│   ├── 260818_Handbuch_EGT_barrierefrei.pdf
+│   ├── Richtlinie-EFT-03-07-2024.pdf
+│   └── Richtlinie-EGS-18-04-2023.pdf
+├── app.py                             # Streamlit-Oberfläche und Chat-Ablauf
+├── database.py                        # PDF-Verarbeitung, Qdrant-Suche und Re-Ranking
+├── llm_service.py                     # Groq-Anbindung, Suchvarianten und Antwortprompt
+├── docker-compose.yml                 # Qdrant mit lokalen Ports und Datenspeicher
+├── requirements.txt                   # Python-Abhängigkeiten
+├── Beispiel.env                       # Vorlage für API-Schlüssel
+├── start.bat                          # Windows-Startskript
+├── qdrant_storage.zip                 # Optionaler Snapshot des vorindexierten Qdrant-Speichers
+├── qdrant_storage/                    # Lokaler Qdrant-Speicher (wird erstellt oder entpackt)
+└── Readme.md
 ```
 
----
+`.env`, `.venv/` und `qdrant_storage/` sind lokale Dateien bzw. Daten und werden nicht ins Git-Repository eingecheckt.
 
-## Schritt-für-Schritt-Anleitung (Setup)
+## Voraussetzungen
 
-### 1. Voraussetzungen
-* **Python 3.11+** installiert
-* **Docker Desktop** installiert und im Hintergrund gestartet (Statusanzeige muss grün leuchten)
-* Ein kostenloser API-Key von **[Groq Cloud](https://groq.com)**
+- Windows
+- Python 3.11 oder neuer
+- Docker Desktop, gestartet
+- Ein Groq-API-Schlüssel
 
-### 2. Repository klonen & Virtuelle Umgebung einrichten
-Öffne ein Terminal (z. B. in VS Code) im Projektordner und führe folgende Befehle aus:
+## Schnellstart unter Windows
+
+1. Starte `start.bat`.
+2. Beim ersten Start wird aus `Beispiel.env` eine `.env`-Datei angelegt und im Editor geöffnet. Trage dort deinen Groq-Schlüssel bei `GROQ_API_KEY` ein, speichere die Datei und schließe den Editor.
+3. Bestätige anschließend das Konsolenfenster. Das Skript startet Qdrant, richtet beim ersten Lauf `.venv` samt Python-Abhängigkeiten ein und startet die Streamlit-Anwendung.
+4. Öffne [http://localhost:8501](http://localhost:8501), falls sich der Browser nicht automatisch öffnet.
+
+Beim ersten Start kann der Download der Embedding- und Re-Ranking-Modelle einige Zeit dauern.
+
+## Manueller Start
+
+Führe die folgenden Befehle in PowerShell im Projektordner aus:
 
 ```powershell
-# 1. Isolierte virtuelle Umgebung erstellen
-python -m venv .venv
+# Einmalig: Python-Umgebung einrichten und Abhängigkeiten installieren
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. (Nur unter Windows) Skriptausführung für diese Sitzung erlauben
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+# Einmalig: Konfiguration anlegen und bearbeiten
+Copy-Item Beispiel.env .env
+notepad .env
 
-# 3. Virtuelle Umgebung aktivieren
-.\.venv\Scripts\Activate.ps1
-
-# 4. Abhängigkeiten installieren
-pip install -r requirements.txt
-```
-
-### 3. API-Key hinterlegen
-Erstelle im Hauptverzeichnis eine Datei namens **`.env`** und trage deinen Groq-Schlüssel ein:
-```env
-GROQ_API_KEY=gsk_dein_persoenlicher_api_key_hier
-```
-Achtung: Qdrant-Datenbank muss zunächst entzippt werden!
-
-### 4. Qdrant-Datenbank via Docker starten
-Starte den Vektordatenbank-Container im Hintergrund:
-```powershell
+# Bei jedem Start: Qdrant starten
 docker compose up -d
+
+# Bei jedem Start: Streamlit starten
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
-*Überprüfung:* Unter `http://localhost:6333/dashboard` ist nun die Weboberfläche von Qdrant erreichbar.
 
-### 5. PDF-Dokumente ablegen & App starten
-1. Lege 2 bis 3 PDF-Dokumente (z. B. Prüfungsordnungen oder Gesetzestexte) in den Ordner **`data/`**.
-2. Starte die Streamlit-Anwendung:
-```powershell
-python -m streamlit run app.py
-```
-Beim ersten Start werden die Embedding-Modelle heruntergeladen und die PDFs indexiert. Alle weiteren Starts überspringen diesen Schritt und laden die bestehende Datenbank aus Docker in wenigen Sekunden.
+Ersetze in `.env` den Platzhalter in `GROQ_API_KEY` durch deinen persönlichen Schlüssel. `GEMINI_API_KEY` in der Vorlage wird von der aktuellen Anwendung nicht verwendet. Beende Streamlit mit `Strg+C`; Qdrant kann bei Bedarf mit `docker compose down` gestoppt werden.
 
----
+## Qdrant-Datenbank und PDF-Index
 
-## Chat-Oberfläche
+Qdrant ist unter [http://localhost:6333/dashboard](http://localhost:6333/dashboard) erreichbar. Docker Compose veröffentlicht außerdem Port `6334` für gRPC und speichert die Daten im Ordner `qdrant_storage/`.
 
-Die Anwendung verhält sich wie ein moderner Chat mit mehreren Nachrichten:
+Die Datei `qdrant_storage.zip` enthält einen vorhandenen Datenbank-Snapshot. Sie ist optional:
 
-* Jede Frage und die zugehörige Antwort bleiben während der laufenden Browser-Sitzung sichtbar.
-* Der Chatverlauf wird in einem eigenen, 600 Pixel hohen Bereich mit vertikaler Scrollleiste dargestellt. Dadurch bleiben auch ältere Fragen erreichbar, ohne die Eingabe aus dem Blick zu verlieren.
-* Die Quellen einer Antwort können weiterhin über den jeweiligen Expander geöffnet werden.
-* Der Verlauf wird über Streamlits `st.session_state` gespeichert. Er gilt pro Browser-Tab und wird beim Schließen des Tabs oder beim Neustart des Streamlit-Servers zurückgesetzt; eine dauerhafte Chat-Historie ist nicht Bestandteil der Anwendung.
+- **Vorhandenen Index laden:** Entpacke das Archiv im Projektordner, sodass `qdrant_storage/` direkt neben `docker-compose.yml` liegt. Das muss vor dem Start von Qdrant geschehen. Wenn die Collection `rechtstexte_hybrid` vorhanden ist, verwendet die Anwendung sie und überspringt die PDF-Indexierung.
+- **Index neu erstellen:** Lass das Archiv unangetastet und starte die Anwendung mit leerem Qdrant-Speicher. Beim ersten Start werden alle PDFs aus `data/` indexiert.
 
-Für diese Erweiterung werden keine zusätzlichen Python-Pakete benötigt. Die benötigten Chat-Komponenten (`st.chat_input`, `st.chat_message`, `st.container` und `st.session_state`) sind Bestandteil der in `requirements.txt` festgelegten Streamlit-Version.
+Die PDF-Dateien werden beim Indexieren seitenweise ausgelesen, bereinigt, in Textabschnitte von 1.200 Zeichen mit 250 Zeichen Überlappung geteilt und mit Dateiname sowie Seitenzahl versehen. Für neue oder geänderte PDFs muss die Collection `rechtstexte_hybrid` im Qdrant-Dashboard gelöscht und anschließend die Streamlit-Anwendung neu gestartet werden. Beim nächsten Start wird der Index aus den aktuellen Dateien in `data/` aufgebaut.
 
----
+## Eigene Dokumente als Datenbasis verwenden
 
-## Evaluation: RAG vs. Long-Context-LLM
+Du kannst die mitgelieferten PDFs durch eigene Dokumente ersetzen. Die Anwendung erstellt dafür lokal in Qdrant die Collection `rechtstexte_hybrid`; eine separate oder externe Vektordatenbank musst du nicht anlegen. Unterstützt werden derzeit PDF-Dateien, die direkt im Ordner `data/` liegen. Unterordner und andere Dateiformate werden nicht eingelesen.
 
-Im Rahmen der Evaluation wurde das aufgebaute RAG-System mit großen, kommerziellen Browser-LLMs (z. B. Google Gemini im direkten PDF-Upload) verglichen:
+1. Beende die laufende Streamlit-Anwendung mit `Strg+C`.
+2. Verschiebe die vorhandenen PDFs aus `data/` an einen anderen Ort, wenn sie nicht Teil deiner Wissensbasis sein sollen. Lege anschließend deine eigenen PDFs direkt in `data/`.
+3. Verwende nicht den mitgelieferten Snapshot `qdrant_storage.zip`, wenn du mit einem frischen Index beginnen möchtest. Falls du ihn bereits entpackt oder Qdrant zuvor mit einer bestehenden Datenbank verwendet hast, starte Qdrant bei Bedarf mit `docker compose up -d` und lösche im [Qdrant-Dashboard](http://localhost:6333/dashboard) die Collection `rechtstexte_hybrid`.
+4. Starte die Anwendung wieder mit `start.bat` oder mit dem manuellen Streamlit-Befehl aus dem vorherigen Abschnitt. Beim Start ohne vorhandene Collection werden die PDFs aus `data/` indexiert. Warte, bis die Meldung über die erfolgreiche Initialisierung erscheint, und stelle dann deine Fragen im Chat.
 
-* **Grenzen des RAG-Ansatzes:** Bei kleinen Dokumentmengen (1–3 PDFs) sind reine Long-Context-Modelle oft überlegen, da sie das gesamte Dokument ohne vorheriges Zerschneiden (*Chunking*) im Arbeitsspeicher halten und Querverweise über Dutzende Seiten hinweg sofort erkennen.
-* **Stärken der Qdrant-Architektur:** 
-  * **Skalierbarkeit:** Während Browser-LLMs bei Hunderten von Gesetzbüchern an ihre Kontextgrenzen und Kostenlimits stoßen, durchsucht Qdrant Tausende Dokumente in Millisekunden.
-  * **Nachvollziehbarkeit (Explainable AI):** Durch die Metadaten-Injektion und den integrierten Quellen-Expander lässt sich jede Aussage exakt auf PDF und Seitenzahl zurückführen.
-  * **Datenschutz & Kontrolle:** Die Datenhaltung erfolgt lokal in Docker, und alle Embedding- sowie Re-Ranking-Schritte laufen ohne Cloud-Abhängigkeit auf der eigenen Hardware.
+Es muss mindestens eine PDF-Datei in `data/` liegen. Solange die Collection bereits existiert, überspringt die Anwendung die Indexierung. Wenn du später Dokumente hinzufügst, entfernst oder austauschst, lösche daher die Collection im Dashboard und starte Streamlit neu, damit der Index neu aufgebaut wird.
 
----
+## So funktioniert die Suche
 
-## Fehlerbehebung (Troubleshooting)
+1. `database.py` erzeugt lokale deutsche Dense-Embeddings mit `jinaai/jina-embeddings-v2-base-de` sowie Sparse-Embeddings mit `Qdrant/bm25`.
+2. `llm_service.py` erweitert die Frage über Groq (Modell: openai/gpt-oss-120b) um bis zu drei juristische Suchvarianten.
+3. `database.py` führt eine hybride Suche in Qdrant aus, entfernt doppelte Textstellen und sortiert die Treffer mit FlashRank (`ms-marco-MultiBERT-L-12`) neu.
+4. Groq formuliert anhand der gefundenen Auszüge eine Antwort. Die Oberfläche zeigt die verwendeten Suchvarianten und Quellen aufklappbar an.
 
-* **Datenbank neu aufbauen (z. B. nach Austausch der PDFs):**
-  Öffne `http://localhost:6333/dashboard`, lösche die Collection `rechtstexte_hybrid` über das Mülleimer-Symbol und lade die Streamlit-Seite im Browser mit `F5` neu.
-* **Docker belegt unter Windows zu viel Speicherplatz:**
-  WSL2 gibt gelöschten Speicherplatz nicht automatisch frei. Zum Bereinigen alter Container-Reste hilft im Terminal:
-  ```powershell
-  docker system prune -a --volumes --force
-  ```
-* **Änderungen in Unterdateien (`database.py` / `llm_service.py`) greifen nicht:**
-  Beende Streamlit im Terminal mit `Strg + C` und starte es mit `python -m streamlit run app.py` neu.
+Die Antwortgenerierung und Suchvariantenerstellung benötigen einen gültigen `GROQ_API_KEY`. Die Dokumente und der Qdrant-Speicher liegen lokal; Fragen und für die Antwort verwendete Textauszüge werden an Groq gesendet. Der Chatverlauf wird nur in der Streamlit-Sitzung gehalten und beim Neustart der Anwendung zurückgesetzt.
 
+## Fehlerbehebung
 
-## Informationsfluss & Systemarchitektur
+- **Docker oder Qdrant ist nicht erreichbar:** Prüfe, ob Docker Desktop läuft und Qdrant gestartet ist. Das Dashboard sollte unter `http://localhost:6333/dashboard` erreichbar sein.
+- **Groq-Authentifizierungsfehler:** Prüfe, ob in `.env` ein gültiger Schlüssel unter `GROQ_API_KEY` eingetragen ist.
+- **PDF-Änderungen werden nicht berücksichtigt:** Lösche die Collection `rechtstexte_hybrid` im Qdrant-Dashboard und starte Streamlit neu, damit die PDFs erneut indexiert werden.
+- **Änderungen an Python-Dateien greifen nicht:** Beende Streamlit mit `Strg+C` und starte es erneut.
 
-```mermaid
-flowchart TD
-    %% Farb-Definitionen
-    classDef storage fill:#e1f5fe,stroke:#0288d1,stroke-width:2px,color:#000
-    classDef ai fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#000
-    classDef ui fill:#e8f5e9,stroke:#388e3c,stroke-width:2px,color:#000
-    classDef config fill:#fff3e0,stroke:#f57c00,stroke-width:2px,color:#000
-
-    %% Konfigurations- und Infrastrukturebene
-    subgraph Infrastruktur & Konfiguration
-        ENV[".env Datei\n(GROQ_API_KEY)"]
-        Docker[("Docker Container: Qdrant\nPort 6333 (REST) / 6334 (gRPC)\nVolume: ./qdrant_storage")]
-    end
-
-    %% Phase 1: Indexierung
-    subgraph Phase 1: Einmalige Indexierung [database.py]
-        PDF[("PDF-Dokumente\n(Ordner: data/)")] --> Check{"Collection\nvorhanden?"}
-        Check -- "Nein (Erststart)" --> Split["RecursiveCharacterTextSplitter\n(1.200 Zeichen + Quellen-Injektion)"]
-        Split --> Emb1["Lokale Embeddings (CPU)\nJina-Deutsch (Dense) + BM42 (Sparse)"]
-        Emb1 -- "HTTP localhost:6333" --> Docker
-        Check -- "Ja" --> Skip["Überspringe Indexierung"]
-    end
-
-    %% Phase 2: Abfrage & Antwort
-    subgraph Phase 2: Nutzeranfrage & Antwort [app.py & llm_service.py]
-        User(["Nutzerfrage\n(Streamlit UI - app.py)"]) --> MQ["Multi-Query Expansion\n(llm_service.py -> Groq API)"]
-        ENV -. "Authentifizierung" .-> MQ
-        MQ -- "Originalfrage + 3 juristische Varianten" --> Search["Hybride Suche\n(database.py)"]
-        Docker <-- "RRF-Fusion (Dense + Sparse)" --> Search
-        Search --> Candidates["Top-Kandidaten sammeln\n(Duplikate entfernen)"]
-        Candidates --> Rerank["Cross-Encoder Re-Ranking\n(FlashRank: ms-marco-MultiBERT)"]
-        Rerank -- "Top 5–10 relevante Absätze" --> Context["Prompt-Konstruktion\n(Frage + sortierte Quellen-Chunks)"]
-        Context --> LLM["Antwort-Generierung\n(Groq API: openai/gpt-oss-120b)"]
-        ENV -. "Authentifizierung" .-> LLM
-        LLM --> Output(["Antwort + Aufklappbare Quellen\n(Streamlit UI - st.expander)"])
-    end
-
-    %% Styling zuweisen
-    class PDF,Docker storage
-    class Emb1,MQ,Rerank,LLM ai
-    class User,Output ui
-    class ENV,Check,Skip config
-```
 
 ## Hinweis zur KI-Unterstützung (Transparenz)
 
