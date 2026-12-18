@@ -1,78 +1,47 @@
 @echo off
-cd /d "%~dp0"
-echo ===================================================
-echo   Juristischer Dokumenten-Assistent - Qdrant RAG
-echo ===================================================
-echo.
+setlocal
+cd /d "%~dp0" || exit /b 1
 
-:: 1. Pruefen, ob Docker laeuft
-docker info >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [FEHLER] Docker laeuft nicht! Bitte starte zuerst Docker Desktop.
-    pause
+if not exist ".env" (
+    echo [FEHLER] .env fehlt. Kopiere Beispiel.env nach .env und konfiguriere den Anbieter. 1>&2
+    exit /b 1
+)
+where docker >nul 2>&1 || (
+    echo [FEHLER] Docker wurde nicht gefunden. Installiere Docker Desktop. 1>&2
+    exit /b 1
+)
+docker compose version >nul 2>&1 || (
+    echo [FEHLER] Docker Compose fehlt. Aktualisiere Docker Desktop. 1>&2
+    exit /b 1
+)
+docker info >nul 2>&1 || (
+    echo [FEHLER] Docker ist nicht erreichbar. Starte Docker Desktop. 1>&2
+    exit /b 1
+)
+docker compose run --rm --no-deps -T config-check || (
+    echo [FEHLER] Konfigurationspruefung fehlgeschlagen. Siehe Meldung oben. 1>&2
+    exit /b 1
+)
+set "DOCKER_ROOT_DIR="
+for /f "delims=" %%d in ('docker info -f "{{.DockerRootDir}}" 2^>nul') do set "DOCKER_ROOT_DIR=%%d"
+docker compose up --build -d --wait --wait-timeout 120 || (
+    echo [FEHLER] Start fehlgeschlagen. Details: docker compose logs app qdrant 1>&2
     exit /b 1
 )
 
-:: 2. Pruefen, ob .env existiert
-if not exist ".env" (
-    if exist "Beispiel.env" (
-        copy "Beispiel.env" ".env" >nul
-        echo [HINWEIS] Datei .env wurde aus Beispiel.env erstellt.
-        echo Bitte trage jetzt deinen GROQ_API_KEY in die .env ein und speichere sie!
-        notepad .env
-        pause
-    ) else (
-        echo [FEHLER] Weder .env noch Beispiel.env gefunden!
-        pause
-        exit /b 1
-    )
-)
-
-:: 3. Qdrant-Container starten
-echo [1/3] Pruefe und starte Qdrant-Datenbank...
-powershell -Command "if (Get-NetTCPConnection -LocalPort 6333 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
-if %errorlevel% equ 0 (
-    echo [OK] Qdrant laeuft bereits auf Port 6333.
-) else (
-    docker compose up -d
-    if %errorlevel% neq 0 (
-        echo [FEHLER] Docker Compose konnte nicht gestartet werden.
-        pause
-        exit /b 1
-    )
-)
-
-:: 4. Virtuelle Umgebung einrichten (mit automatischer Python-Erkennung)
-if not exist ".venv\Scripts\python.exe" (
-    echo [2/3] Erstelle virtuelle Python-Umgebung und installiere Pakete...
-    
-    :: Zuerst offiziellen Windows Python Launcher (py) testen, dann python
-    py -3 --version >nul 2>&1
-    if %errorlevel% equ 0 (
-        py -3 -m venv .venv
-    ) else (
-        python -c "import sys" >nul 2>&1
-        if %errorlevel% equ 0 (
-            python -m venv .venv
-        ) else (
-            echo [FEHLER] Keine gueltige Python-Installation gefunden!
-            echo Bitte installiere Python 3.11+ von python.org und setze den Haken bei "Add python.exe to PATH".
-            pause
-            exit /b 1
-        )
-    )
-
-    .\.venv\Scripts\python.exe -m pip install --upgrade pip
-    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-) else (
-    echo [2/3] Vorhandene virtuelle Umgebung gefunden.
-)
-
-:: 5. Streamlit-App starten
-echo [3/3] Starte Streamlit-Weboberflaeche...
-echo Hinweis: Falls sich der Browser nicht automatisch oeffnet, rufe http://localhost:8501 auf.
-.\.venv\Scripts\python.exe -m streamlit run app.py
-
 echo.
-echo [INFO] Anwendung wurde beendet.
-pause
+echo Rechtstexte-RAG laeuft (Projektordner: %CD%)
+echo.
+echo Beenden (Index und Dokumente bleiben erhalten):
+echo   docker compose down
+echo.
+echo Deinstallieren (Container, Images und Modell-Cache entfernen):
+echo   docker compose --profile tools down --rmi all --volumes --remove-orphans
+echo   Optional, loescht den Qdrant-Index unwiderruflich:
+echo   rmdir /s /q qdrant_storage
+echo.
+echo Qdrant Dashboard:
+echo   http://localhost:6333/dashboard#/collections
+echo.
+echo Oberflaeche Rechtstexte-RAG:
+echo   http://localhost:8501
